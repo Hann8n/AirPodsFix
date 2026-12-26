@@ -11,7 +11,7 @@ typedef struct {
     uint8_t bud[4];                        // left, right, case, unused; 255 unknown
     uint8_t fw[24];                        // firmware version of the AirPods
     uint32_t again;                        // when to ask for press reports once more, 0 done
-    uint32_t worn, paused, removed;        // 1 + buds in ears, 0 unknown; we paused because one came out; when
+    uint32_t worn, paused, removed;        // 1 + buds in ears, 0 unknown; we paused because one came out (0 or 1); when
     uint32_t at[48];                       // when each report came
     uint32_t mode, one, vol, wish, charging; // settings now, 0 unknown; one to change (0 none), as in names.h; bit per bud
     uint32_t known, starting;              // registered with notifyd; about to open

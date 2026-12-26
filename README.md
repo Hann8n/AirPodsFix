@@ -3,7 +3,7 @@
 Newer AirPods (such as AirPods 4) connect to an iPod touch 5 on iOS 9.3.5, go silent and drop after about 30 seconds. This jailbreak package fixes that and adds what iOS 9 is missing:
 
 - Play, pause, next and previous from the stem. Double press (right is next, left is previous) and press-and-hold can be changed for each side
-- Pause when a bud comes out, play when it goes back in
+- Pause when a bud comes out, play when one goes back in (within 5 minutes)
 - The AirPods' real name, without " - Find My"
 - In Settings > Bluetooth > (i): battery for each bud and the case, noise control, what happens with one AirPod in (change to Transparency by itself, or keep noise cancellation), Personalized Volume
 - Automatic connecting when you turn the screen on
@@ -22,7 +22,7 @@ Two bugs in iOS 9's Bluetooth daemon, BTServer, cause the dropouts, and a third 
 
 1. Audio packets carry a timestamp in milliseconds; Bluetooth audio expects samples, so it runs 44 times too slow. Fixed by counting samples, and by moving on by the real time passed when sending pauses for more than 0.1 s.
 2. iOS answers the AirPods' `AT+XAPL` question as a modern iPhone would, then can't follow through. Fixed by answering ERROR, like a basic phone.
-3. AirPods 4 send "play" for every stem press, and iOS ignores it while music plays. It now becomes the play/pause switch the lock screen uses (MediaRemote).
+3. For a stem press, AirPods send "play" or "pause" by what iOS last told them, which can be a second late or missing, and iOS ignores the wrong one. Either now becomes the play/pause switch the lock screen uses (MediaRemote), as with a wired button.
 
 `podfix` changes the running BTServer in memory. On disk, only the Settings page's `Info.plist` changes (see below). It checks the exact code first and leaves any other build alone.
 
@@ -43,7 +43,7 @@ Never run `once` or `undo` while music plays: the timestamps jump and the two bu
 - Double and triple press: AirPods 4 send these as plain "play" to iOS 9, so we ask for them to be reported on the channel. Seen working 2026-12-26 on firmware 91. Double on the right is next, on the left is previous; triple is previous.
   - With several devices connected, AirPods report presses only to the one that owns them (seen 2026-12-26: none with 2 or 3 devices, all after claiming). So we send setting 0x06 = 1 when playback starts here, never while it goes on, and ask for press reports again once they confirm.
 - Name: over plain Bluetooth, AirPods add " - Find My". Their device information on this channel has the clean name; we set it with iOS's own routines, as UTF-8, and announce the change.
-- Ear detection: taking one bud out pauses, putting it back within 15 s plays. Tested only against stand-ins so far.
+- Ear detection: taking a bud out pauses, putting one back within 5 minutes plays, also after both were out.
 - Also readable: battery per bud, ear detection, noise-control mode. `podfix status` and `build/aap/probe show` print what has arrived and when.
 - Presses go straight to MediaRemote. iOS's own way runs through a helper, BTAvrcp, which iOS ends when memory runs out (seen 01:01 and 01:28 on 2026-12-26), and its playback reports can be seconds late. If MediaRemote refuses, the old way is used with a best guess; `podfix status` counts both.
 

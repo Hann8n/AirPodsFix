@@ -18,13 +18,14 @@
 #include "stub.h"  // stub[], STUB_LITS
 
 enum { BASE = 0x4000, CAVE = 0x53c0, CAVE_END = 0x54e0, STATE = 0x1c7ce0, SEND = 0x266a4, CLOCK = 0x1afb80, LOCK = 0xdf67c };
-#define SITES 6
-#define CALLS 4 // the first ones become calls into our code; bl() fills them in
+#define SITES 7
+#define CALLS 5 // the first ones become calls into our code; bl() fills them in
 static const struct { uint32_t at; int n; uint8_t was[14], now[14]; uint32_t to; } P[SITES] = {
     { 0xb2d2c, 4, { 0x73,0xf7,0xba,0xfc }, { 0 }, CAVE },   // the two sends of an audio packet
     { 0xb2dfc, 4, { 0x73,0xf7,0x52,0xfc }, { 0 }, CAVE },
     { 0x116b5c, 4, { 0xc8,0xf7,0x8e,0xfd }, { 0 }, CAVE + STUB_HEARD },   // playback state on its way to the headphones
     { 0x115b56, 4, { 0x04,0xf0,0xff,0xfe }, { 0 }, CAVE + STUB_EVENT },   // button from the headphones, on its way to iOS
+    { 0xb2ab6, 4, { 0x41,0x46,0xd8,0x47 }, { 0 }, CAVE + STUB_NAMED },   // headphones' name on its way to the audio system
     { 0x196c15, 7, "\0+XAPL", "\0+XAPQ" },              // unknown command: we answer ERROR like a basic phone
     { 0x196c1b, 14, "\0+IPHONEACCEV", "\0+IPHONEACCEQ" },
 };
@@ -101,7 +102,7 @@ static int work(pid_t pid, const char *mode) {
         for (unsigned i = 0; !ours && i < sizeof z; i++) if (z[i]) { puts("space for the code is taken: left alone"); goto end; }
         memcpy(code, stub, sizeof stub);
         uint32_t e = channel(t, sl); if (!e) puts("AirPods channel not available");
-        uint32_t l[5] = { CLOCK + sl, STATE + sl, e ? e : (SEND + sl) | 1, e ? e - ENTRY + HEARD : (LOCK + sl) | 1, e ? e - ENTRY + PRESSED : (EVENT + sl) | 1 }; memcpy(code + STUB_LITS, l, sizeof l);
+        uint32_t l[6] = { CLOCK + sl, STATE + sl, e ? e : (SEND + sl) | 1, e ? e - ENTRY + HEARD : (LOCK + sl) | 1, e ? e - ENTRY + PRESSED : (EVENT + sl) | 1, e ? e - ENTRY + NAMED : 0 }; memcpy(code + STUB_LITS, l, sizeof l);
     }
     if (task_suspend(t)) goto end;
     int ok = undo || wr(t, CAVE + sl, code, sizeof code), i;

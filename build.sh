@@ -12,10 +12,10 @@ for _ in range(n):
     if c == 1: size, off, _, _, nrel = struct.unpack('<5I', d[p+56+36:p+56+56])
     p += s
 sym = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run(['xcrun', 'nm', o + '/stub.obj'], capture_output=True, text=True).stdout.split('\n') if len(l.split()) == 3}
-lits, heard, event = sym['_lits'], sym['_heard'], sym['_event']
-assert nrel == 0 and size <= 0x120 and lits == size - 20, (nrel, size, lits)
+lits, heard, event, named = sym['_lits'], sym['_heard'], sym['_event'], sym['_named']
+assert nrel == 0 and size <= 0x120 and lits == size - 24, (nrel, size, lits)
 b = d[off:off+size]; open(o + '/stub.bin', 'wb').write(b)
-open(o + '/stub.h', 'w').write('#include <stdint.h>\n#define STUB_LITS %d\n#define STUB_HEARD %d\n#define STUB_EVENT %d\nstatic const uint8_t stub[] = {%s};\n' % (lits, heard, event, ','.join(map(str, b))))
+open(o + '/stub.h', 'w').write('#include <stdint.h>\n#define STUB_LITS %d\n#define STUB_HEARD %d\n#define STUB_EVENT %d\n#define STUB_NAMED %d\nstatic const uint8_t stub[] = {%s};\n' % (lits, heard, event, named, ','.join(map(str, b))))
 print('stub', size, 'bytes, literals at', lits)
 P
 sh aap/build.sh

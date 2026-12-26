@@ -95,6 +95,19 @@ _heard:
 _event:
   ldr.w r12, event
   bx r12
+@ iOS names headphones to the audio system: r8 the name (std::string), r11 where it goes. aap.c may shorten it.
+.globl _named
+.thumb_func
+_named:
+  push {r0, lr}
+  mov r0, r8
+  ldr.w r12, named
+  cmp.w r12, #0
+  it ne
+  blxne r12
+  pop.w {r0, lr}
+  mov r1, r8
+  bx r11
 .p2align 2
 rate:  .long 123313           @ 44100 * 1024 / 24000000 in 16.16
 .globl _lits
@@ -104,3 +117,4 @@ state: .long 0
 send:  .long 0
 lock:  .long 0
 event: .long 0
+named: .long 0

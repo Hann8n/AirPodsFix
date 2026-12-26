@@ -36,6 +36,13 @@ static void rename(State *s) {
     }
     ((void (*)(void *))L.name_free)(is); ((void (*)(void *))L.name_free)(to);
 }
+// The audio system (Control Center, Music) copies the name once, on connecting, which for new AirPods is before that. s: a libc++ string.
+__attribute__((used, visibility("default"))) void named(uint8_t *s) {
+    static const char end[10] = { ' ', '-', ' ', 'F', 'i', 'n', 'd', ' ', 'M', 'y' };
+    int big = s[0] & 1; uint32_t n = big ? *(uint32_t *)(s + 4) : s[0] >> 1; char *p = big ? *(char **)(s + 8) : (char *)s + 1;
+    if (n <= 10) return; n -= 10; for (int i = 0; i < 10; i++) if (p[n + i] != end[i]) return;
+    p[n] = 0; if (big) *(uint32_t *)(s + 4) = n; else s[0] = n << 1;
+}
 // Tells iOS the level, as its own handler for headsets that report battery does, and Settings the rest. On a queue, without the Bluetooth lock.
 static void tell(void *x) {
     volatile State *s = x;
@@ -83,9 +90,11 @@ static void toggle(State *s, void *from) {
     p[7] = p[8] = to; p[9] = t; uint32_t n = p[10] + 1; p[10] = n; p[11 + (n & 7)] = (t & ~1u) | (to & 1);  // for ears(), status and the fallback
     media(s, from, MR_TOGGLE);
 }
-// In place of iOS's routine that acts on a headphone button. AirPods 4 send "play" for every single press.
+// In place of iOS's routine that acts on a headphone button. AirPods send "pause" or "play" by what iOS last told them, up to a second late,
+// so a quick second press repeats the first (seen 2026-12-26). As with a wired button, a press just means the other one.
 __attribute__((used, visibility("default"))) void pressed(void *manager, void *from, uint32_t e) {
-    if (e == PLAY) toggle(L.s, from); else ((void (*)(void *, void *, uint32_t))L.event)(manager, from, e);
+    State *s = L.s;
+    if (e == PLAY || (e == STOP && s->stage == 6 && now() - s->removed > S && from == device(s))) toggle(s, from); else ((void (*)(void *, void *, uint32_t))L.event)(manager, from, e);
 }
 // Reported to us: double press (6), triple press (7, always back) and, if Settings gave it another job, press and hold (8).
 static void stem(State *s, uint32_t kind, int right) {
@@ -94,15 +103,14 @@ static void stem(State *s, uint32_t kind, int right) {
     if (a == BACKWARD || a == FORWARD) media(s, d, a == FORWARD ? MR_NEXT : MR_BACK); else if (a == TOGGLE) toggle(s, d);
     else if (a == NATIVE) s->wish = 0x0d00 | (s->mode == 2 ? 3 : 2);  // the other side's hold was changed, so noise control is up to us
 }
-// Taking one bud out pauses; putting it back within 15 s plays again, unless both came out or something was pressed meanwhile.
+// Taking a bud out pauses; putting one back within 5 min plays again, unless something was pressed or played meanwhile (sound goes on for some 7 s after a pause).
 static void ears(State *s, uint32_t in) {
     volatile uint32_t *p = (uint32_t *)L.player; uint32_t was = s->worn, t = now();  // stub.s: 7 playing, 8 what the last press asked for, 9 when
     s->worn = in + 1; if (!was || was == in + 1) return;
     if (in + 1 < was) {
-        if ((t - p[9] < 3 * S ? p[8] : p[7]) == 1) { s->paused = in; s->removed = t; p[7] = p[8] = 2; p[9] = t; media(s, device(s), MR_PAUSE); }
-        else if (!in) s->paused = 0;
+        if ((t - p[9] < 3 * S ? p[8] : p[7]) == 1) { s->paused = 1; s->removed = t; p[7] = p[8] = 2; p[9] = t; media(s, device(s), MR_PAUSE); }
     } else if (s->paused) {
-        s->paused = 0; if (t - s->removed < 15 * S && p[9] == s->removed) { p[7] = p[8] = 1; p[9] = t; media(s, device(s), MR_PLAY); }
+        s->paused = 0; if (t - s->removed < 300 * S && p[9] == s->removed && (int32_t)(p[3] - s->removed) < 12 * S) { p[7] = p[8] = 1; p[9] = t; media(s, device(s), MR_PLAY); }
     }
 }
 static void setting(State *s, uint32_t id, uint32_t v) { if (id == 0x0d) s->mode = v; else if (id == 0x1b) s->one = v; else if (id == 0x26) s->vol = v; }

@@ -4,11 +4,11 @@ from unicorn import *
 from unicorn.arm_const import *
 bt = open(sys.argv[1], 'rb').read(); stub = bytearray(open('build/stub.bin', 'rb').read()); bls = [bytes.fromhex(l) for l in open('build/bl.txt').read().split()]
 SL = 0x1d000; CAVE, STATE, SEND, CLOCK = 0x53c0, 0x1c7ce0, 0x266a4, 0x1afb80; STACK, H, PAY = 0x700000, 0x600000, 0x601000
-EVENT = 0x11a958; stub[-20:] = struct.pack('<5I', CLOCK + SL, STATE + SL, (SEND + SL) | 1, (0xdf67c + SL) | 1, (EVENT + SL) | 1)
+EVENT = 0x11a958; stub[-24:] = struct.pack('<6I', CLOCK + SL, STATE + SL, (SEND + SL) | 1, (0xdf67c + SL) | 1, (EVENT + SL) | 1, 0)
 def fresh():
     u = Uc(UC_ARCH_ARM, UC_MODE_THUMB); u.mem_map(0x4000 + SL, 0x1c4000); u.mem_write(0x4000 + SL, bt[:0x1ac000]); u.mem_map(H, 0x2000); u.mem_map(STACK - 0x4000, 0x4000)
     assert bt[CAVE-0x4000:CAVE-0x4000+len(stub)] == bytes(len(stub)); u.mem_write(CAVE + SL, bytes(stub))
-    u.mem_write(0xb2d2c + SL, bls[0]); u.mem_write(0xb2dfc + SL, bls[1]); u.mem_write(0x116b5c + SL, bls[2]); u.mem_write(0x115b56 + SL, bls[3]); u.sent = []; u.t = 0
+    u.mem_write(0xb2d2c + SL, bls[0]); u.mem_write(0xb2dfc + SL, bls[1]); u.mem_write(0x116b5c + SL, bls[2]); u.mem_write(0x115b56 + SL, bls[3]); u.mem_write(0xb2ab6 + SL, bls[4]); u.sent = []; u.t = 0
     def hook(u, a, n, _):
         if a == CLOCK + SL:
             u.reg_write(UC_ARM_REG_R0, u.t & 0xffffffff); u.reg_write(UC_ARM_REG_R1, u.t >> 32)
@@ -54,4 +54,11 @@ u = fresh()
 for s in (0, 1, 2): heard(u, s); assert struct.unpack('<I', u.mem_read(STATE + SL + 28, 4))[0] == s
 for e in range(501, 513): event(u, e)
 print('playback state is noted; button events reach our routine unchanged (its choices: probe selftest)')
+for there in (0, 1):   # name to the audio system, with and without our routine
+    u.mem_write(CAVE + SL + len(stub) - 4, struct.pack('<I', (H + 0x400) | 1 if there else 0)); u.mem_write(H + 0x400, bytes.fromhex('0a22 0b23 0021 7047'.replace(' ', ''))); seen = []   # movs r2, r3, r1; bx lr
+    k = u.hook_add(UC_HOOK_CODE, lambda u, a, n, _: seen.append(u.reg_read(UC_ARM_REG_R0)), begin=H + 0x400, end=H + 0x401)
+    for r, v in ((UC_ARM_REG_R5, 0x55), (UC_ARM_REG_R0, 0x55), (UC_ARM_REG_R8, PAY), (UC_ARM_REG_R11, (H + 0x500) | 1), (UC_ARM_REG_SP, STACK - 0x100)): u.reg_write(r, v)
+    u.emu_start((0xb2ab6 + SL) | 1, H + 0x500, count=50); u.hook_del(k)
+    assert seen == [PAY] * there and [u.reg_read(r) for r in (UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP)] == [H + 0x500, (0xb2aba + SL) | 1, 0x55, PAY, STACK - 0x100]
+print('the name passes through our routine to the audio system')
 print('ALL PASSED')

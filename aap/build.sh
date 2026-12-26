@@ -19,5 +19,5 @@ a0 = S[b'__text'][0]; b = bytearray(max(a + n for a, n, _ in S.values()) - a0)
 for a, n, f in S.values(): b[a-a0:a-a0+n] = d[f:f+n]
 sy = {l.split()[2]: int(l.split()[0], 16) - a0 for l in subprocess.run(['xcrun', 'nm', o + '/aap.dylib'], capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3}
 assert struct.unpack('<I', b[sy['_links']:sy['_links']+4])[0] == 0x50414131
-open(o + '/blob.h', 'w').write('enum { ENTRY = %d, LINKS = %d, HEARD = %d, PRESSED = %d };\nstatic const uint8_t blob[] = {%s};\n' % (sy['_entry'], sy['_links'], sy['_heard'], sy['_pressed'], ','.join(map(str, b))))
+open(o + '/blob.h', 'w').write('enum { ENTRY = %d, LINKS = %d, HEARD = %d, PRESSED = %d, NAMED = %d };\nstatic const uint8_t blob[] = {%s};\n' % (sy['_entry'], sy['_links'], sy['_heard'], sy['_pressed'], sy['_named'], ','.join(map(str, b))))
 P

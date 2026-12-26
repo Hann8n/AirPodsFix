@@ -43,6 +43,19 @@ static void *mdo(const char *p, int f) { return strstr(p, "/MediaRemote") && f =
 static void *mds(void *h, const char *n) { return h == (void *)0x77 && !strcmp(n, "MRMediaRemoteSendCommand") ? (void *)msend : 0; }
 static uint64_t clk; static uint32_t pl[19]; static uint64_t mclk(void) { return clk << 10; }
 #define T(x) do { if (!(x)) { printf("FAILED: %s\n", #x); return 1; } } while (0)
+// Stand-in AirPods and music app: a press sends "pause" or "play" by the last report from iOS, which comes 1.1 s after the music changed.
+// Gaps between presses in tenths of a second: as recorded from AirPods 4 on 2026-12-26, then quicker. Returns the presses that did nothing.
+static int presses(void (*pr)(void *, void *, uint32_t)) {
+    static const uint8_t gap[] = { 20, 20, 13, 120, 12, 30, 7, 9, 6, 10, 8, 7, 11, 6, 6 };
+    int app = 1, was = 1, told = 1, left = 0, dead = 0; pl[7] = 1; pl[3] = clk;
+    for (int i = 0; i < (int)sizeof gap; i++) {
+        int n = C.n, e = M.ev, old = app; pr((void *)0x11, (void *)0x33, told ? 502 : 501); run();
+        if (C.n > n) app = C.c == 2 ? !app : C.c == 0; else if (M.ev > e) app = M.e == 501;
+        dead += app == old;
+        for (int t = 0; t < gap[i]; t++) { clk += 2344; if (app) pl[3] = clk; if (app != was) { was = app; left = 11; } else if (left && !--left) told = app, pl[7] = app ? 1 : 2; }
+    }
+    return dead;
+}
 static int selftest(void) {
     static uint8_t tab[3 * 0x90]; const uint8_t *tp = tab; uint16_t cnt = 3;
     uint32_t a = load(mach_task_self(), (Links){ 0, (uint32_t)mc, (uint32_t)mw, (uint32_t)mx, (uint32_t)mn, (uint32_t)&tp, (uint32_t)&cnt, (uint32_t)mm, (uint32_t)me, (uint32_t)md, (uint32_t)mf, (uint32_t)mq, (uint32_t)ma, (uint32_t)ms, (uint32_t)m0, (uint32_t)mb, (uint32_t)mt, (uint32_t)mclk, (uint32_t)pl, (uint32_t)mlk, (uint32_t)mul, (uint32_t)maf, (uint32_t)mtm, (uint32_t)mreg, (uint32_t)mchk, (uint32_t)mget, (uint32_t)mset, (uint32_t)mpost, 0x99, (uint32_t)nnew, (uint32_t)nfree, (uint32_t)nget, (uint32_t)ndiff, (uint32_t)nstamp, (uint32_t)nset, (uint32_t)nsay, (uint32_t)mdo, (uint32_t)mds }); T(a);
@@ -65,15 +78,21 @@ static int selftest(void) {
     uint8_t er[8] = { 4,0,4,0,6,0,0,0 }; clk = 1000000; M.ev = 0;
 #define EAR(x, y) (er[6] = x, er[7] = y, M.rx(0x45, er, 8), run(), clk += 23438)
     pl[7] = 1; EAR(0, 0); T(!C.n); EAR(0, 1); T(C.n == 1 && C.c == 1 && pl[8] == 2); EAR(0, 1); T(C.n == 1); EAR(0, 0); T(C.n == 2 && C.c == 0 && pl[8] == 1);   // out pauses, in plays
-    clk += 100000; EAR(0, 1); T(C.n == 3); pl[7] = 2; clk += 16 * 23438; EAR(0, 0); T(C.n == 3);                       // put back too late
+    clk += 100000; EAR(0, 1); T(C.n == 3); pl[7] = 2; clk += 301 * 23438; EAR(0, 0); T(C.n == 3);                       // put back too late
     EAR(0, 1); EAR(0, 0); T(C.n == 3);                                                                                // was paused already
-    pl[7] = 1; EAR(0, 1); T(C.n == 4); pl[7] = 2; clk += 100000; EAR(1, 1); EAR(0, 1); EAR(0, 0); T(C.n == 4);          // both out
-    pl[7] = 1; EAR(0, 2); T(C.n == 5); pl[9]++; EAR(0, 0); T(C.n == 5); T(!M.ev);
+    pl[7] = 1; EAR(0, 1); T(C.n == 4); pl[7] = 2; clk += 100000; EAR(1, 1); T(C.n == 4); EAR(0, 1); T(C.n == 5 && C.c == 0); EAR(0, 0); T(C.n == 5);   // both out, back in: plays once
+    pl[7] = 1; EAR(0, 2); T(C.n == 6); pl[9]++; EAR(0, 0); T(C.n == 6);                                                // pressed meanwhile
+    clk += 100000; pl[7] = 1; EAR(0, 1); T(C.n == 7); clk += 20 * 23438; pl[3] = clk; EAR(0, 0); T(C.n == 7);          // played from the screen meanwhile
+    EAR(1, 0); clk += 100000; pl[7] = 1; EAR(1, 1); T(C.n == 8 && C.c == 1); EAR(1, 0); T(C.n == 9 && C.c == 0); EAR(0, 0); T(C.n == 9); T(!M.ev);   // using just one bud
     // single press: iOS switches between play and pause itself; other buttons go the usual way; if refused, the usual way with the best guess
     void (*pr)(void *, void *, uint32_t) = (void *)(a + PRESSED + 1); C.n = 0; clk += 100000; pl[3] = clk; pl[7] = 1; pl[10] = 0;
     pr((void *)0x11, (void *)0x33, 501); T(run() && C.n == 1 && C.c == 2 && !M.ev && pl[8] == 2 && pl[10] == 1 && !(pl[12] & 1)); clk += 5000; pr((void *)0x11, (void *)0x33, 501); T(run() && C.n == 2 && C.c == 2 && pl[8] == 1 && (pl[13] & 1));
     pr((void *)0x11, (void *)0x33, 505); T(M.ev == 1 && M.e == 505 && !run()); C.no = 1; clk += 100000; pr((void *)0x11, (void *)0x33, 501); T(run() && M.ev == 2 && M.e == 501); pr((void *)0x11, (void *)0x33, 501); T(run() && M.ev == 3 && M.e == 502 && s->refused == 2); C.no = 0;
     M.ev = 2;                                     // pressed meanwhile
+    // "pause" from the AirPods is a press as well, twice in a row too; not from other headphones, just after a bud came out, or without the channel
+    C.n = 0; clk += 100000; pl[3] = clk; pl[7] = 1; pr((void *)0x11, (void *)0x33, 502); T(run() && C.n == 1 && C.c == 2 && pl[8] == 2); clk += 9000; pr((void *)0x11, (void *)0x33, 502); T(run() && C.n == 2 && C.c == 2 && pl[8] == 1 && M.ev == 2);
+    pr((void *)0x11, (void *)0x34, 502); T(!run()); s->removed = clk; pr((void *)0x11, (void *)0x33, 502); T(!run() && M.ev == 3 && M.e == 502); s->removed = clk - 100000; s->stage = 5; pr((void *)0x11, (void *)0x33, 502); T(!run() && M.ev == 4); M.ev = 2;
+    clk += 100000; T(presses(pr) > 0); clk += 100000; s->stage = 6; T(presses(pr) == 0); clk += 100000; M.ev = 2;   // without the fix (no channel) some are lost, with it none
     uint8_t bt[22] = { 4,0,4,0,4,0,3, 2,1,90,2,1, 4,1,80,2,1, 8,1,0,4,1 }; M.rx(0x45, bt, 22); T(!M.set && run() && M.set == 1 && M.lvl == 80 && M.note == 1 && s->bud[0] == 80 && s->bud[1] == 90 && s->bud[2] == 255);
     M.rx(0x45, bt, 22); T(!run()); bt[14] = 79; M.rx(0x45, bt, 22); bt[14] = 78; M.rx(0x45, bt, 22); T(run() && M.set == 2 && M.lvl == 78 && !run());  // two changes, told once
     bt[15] = 4; M.rx(0x45, bt, 22); T(run() && M.lvl == 90 && s->bud[0] == 255); bt[10] = 4; M.rx(0x45, bt, 22); T(!run() && M.lvl == 90); bt[6] = 9; M.rx(0x45, bt, 22); M.rx(0x45, bt, 21); T(!run());
@@ -105,6 +124,8 @@ static int selftest(void) {
     s->fails = 1; for (int i = 0; i < 2000; i++) { int k = M.conn; go(1, 2); if (M.conn != k) M.ready(0x45, 0, 0, 5); } T(s->stage == 9 && s->fails == 5);  // gives up
     w = M.conn; for (int i = 0; i < 14000; i++) { int k = M.conn; go(1, 2); if (M.conn != k) M.ready(0x45, 0, 0, 5); } T(s->stage == 9 && M.conn == w + 1);  // one more try after 5 minutes
     tab[0x2e] = tab[0x90 + 0x2e] = 7; for (int i = 0; i < 300; i++) go(1, 2); T(M.conn == w + 2 && M.to[0] == 7);   // other headphones: at once
+    void (*nd)(uint8_t *) = (void *)(a + NAMED + 1); static char lg[64] = "Somebody’s AirPods - Find My"; uint8_t ls[12] = { 33 }, ss[3][12]; *(uint32_t *)(ls + 4) = strlen(lg); *(char **)(ls + 8) = lg; nd(ls); T(!strcmp(lg, "Somebody’s AirPods") && *(uint32_t *)(ls + 4) == strlen(lg) && ls[0] == 33); nd(ls); T(!strcmp(lg, "Somebody’s AirPods"));
+    static const char *in[3] = { "P - Find My", " - Find My", "P-Find My" }; for (int i = 0; i < 3; i++) { ss[i][0] = strlen(in[i]) << 1; memcpy(ss[i] + 1, in[i], strlen(in[i])); nd(ss[i]); } T(ss[0][0] == 2 && ss[0][1] == 'P' && !ss[0][2] && ss[1][0] == 20 && ss[1][1] == ' ' && ss[2][0] == 18);
     puts("selftest passed"); return 0;
 }
 static char who(const uint8_t *a) {  // a letter for each address, so none is shown
