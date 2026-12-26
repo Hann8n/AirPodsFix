@@ -1,0 +1,10 @@
+#!/bin/sh
+[ "$1" = upgrade ] && exit 0  # the new version's postinst restarts everything, once
+# Apple's own Bluetooth page back first, then its Bluetooth: a restarted BTServer is Apple's own again.
+B=/System/Library/PreferenceBundles/BluetoothSettings.bundle
+[ -s $B/Info.plist.apple ] && mv -f $B/Info.plist.apple $B/Info.plist
+rm -f /var/mobile/Library/Preferences/io.github.hann8n.podfix.manual /var/mobile/Library/Preferences/io.github.hann8n.podfix.keys
+killall Preferences 2>/dev/null
+launchctl unload /Library/LaunchDaemons/io.github.hann8n.podfix.plist 2>/dev/null
+killall BTServer 2>/dev/null
+exit 0

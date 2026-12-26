@@ -1,0 +1,14 @@
+#!/bin/sh
+# The Bluetooth page in Settings: our program loads Apple's and adds to it. Apple's Info.plist is kept beside it.
+B=/System/Library/PreferenceBundles/BluetoothSettings.bundle
+grep -q AirPodsSettings $B/Info.plist || cp -p $B/Info.plist $B/Info.plist.apple
+if [ -s $B/Info.plist.apple ] && [ -s $B/AirPodsSettings ] && [ -s $B/AirPodsSettings.plist ]; then
+  cp $B/AirPodsSettings.plist $B/Info.plist.new && chmod 644 $B/Info.plist.new && mv -f $B/Info.plist.new $B/Info.plist
+fi
+killall Preferences 2>/dev/null
+# Starts clean: changing the timestamps in the middle of a song puts the two buds out of step until they reconnect.
+L=/Library/LaunchDaemons/io.github.hann8n.podfix.plist
+launchctl unload $L 2>/dev/null
+killall BTServer 2>/dev/null
+launchctl load $L
+exit 0
